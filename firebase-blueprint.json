@@ -1,0 +1,321 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil dan preferensi akun trading milik member NMC FX.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "ID pengguna Firebase Auth yang cocok dengan pemilik dokumen.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nama tampilan trader NMC FX.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Email terverifikasi milik trader (PII, hanya pemilik).",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "URL foto profil Google Opsional.",
+          "maxLength": 500
+        },
+        "startingBalance": {
+          "type": "number",
+          "description": "Modal awal default akun trading."
+        },
+        "monthlyTarget": {
+          "type": "number",
+          "description": "Target profit bulanan default."
+        },
+        "maxDailyLossPct": {
+          "type": "number",
+          "description": "Batas maksimum risiko kerugian harian dalam persen."
+        },
+        "tradingStyle": {
+          "type": "string",
+          "description": "Gaya trading utama member.",
+          "enum": ["Scalping", "Intraday", "Swing", "Position"]
+        },
+        "displayCurrency": {
+          "type": "string",
+          "description": "Mata uang default tampilan dashboard.",
+          "enum": ["USD", "IDR", "IDC", "CENT"]
+        },
+        "usdToIdrRate": {
+          "type": "number",
+          "description": "Kurs konversi USD ke IDR."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat profil dibuat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat profil terakhir diperbarui."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "startingBalance",
+        "monthlyTarget",
+        "maxDailyLossPct",
+        "tradingStyle",
+        "displayCurrency",
+        "usdToIdrRate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TradingAccount": {
+      "title": "TradingAccount",
+      "description": "Satu akun trading milik member NMC FX (1 member dapat memiliki banyak akun dengan mata uang USD, IDR, IDC, atau CENT).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID pemilik akun yang cocok dengan parent userId.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nama akun trading (mis. Akun Utama USD, Exness Cent).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "broker": {
+          "type": "string",
+          "description": "Nama broker opsional.",
+          "maxLength": 60
+        },
+        "currency": {
+          "type": "string",
+          "description": "Mata uang modal akun trading.",
+          "enum": ["USD", "IDR", "IDC", "CENT"]
+        },
+        "startingBalance": {
+          "type": "number",
+          "description": "Modal awal akun trading dalam satuan mata uang akun."
+        },
+        "monthlyTarget": {
+          "type": "number",
+          "description": "Target profit bulanan dalam satuan mata uang akun."
+        },
+        "maxDailyLossPct": {
+          "type": "number",
+          "description": "Batas maksimum kerugian harian dalam persen."
+        },
+        "tradingStyle": {
+          "type": "string",
+          "description": "Gaya trading untuk akun ini.",
+          "enum": ["Scalping", "Intraday", "Swing", "Position"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat akun trading dibuat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat akun trading diperbarui."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "broker",
+        "currency",
+        "startingBalance",
+        "monthlyTarget",
+        "maxDailyLossPct",
+        "tradingStyle",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TradeEntry": {
+      "title": "TradeEntry",
+      "description": "Satu catatan transaksi jurnal trading milik member NMC FX dengan kalkulasi P/L, pips, RR, dan status hasil.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID pemilik transaksi yang cocok dengan parent userId.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "description": "ID akun trading terkait (opsional untuk kompatibilitas trade lama).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pair": {
+          "type": "string",
+          "description": "Simbol pasangan mata uang atau instrumen trading.",
+          "minLength": 3,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9/]+$"
+        },
+        "direction": {
+          "type": "string",
+          "description": "Arah posisi transaksi.",
+          "enum": ["BUY", "SELL"]
+        },
+        "lotSize": {
+          "type": "number",
+          "description": "Ukuran lot transaksi."
+        },
+        "entryPrice": {
+          "type": "number",
+          "description": "Harga pembukaan posisi."
+        },
+        "exitPrice": {
+          "type": "number",
+          "description": "Harga penutupan posisi (0 jika masih OPEN)."
+        },
+        "stopLoss": {
+          "type": "number",
+          "description": "Harga Stop Loss (0 jika tidak diatur)."
+        },
+        "takeProfit": {
+          "type": "number",
+          "description": "Harga Take Profit (0 jika tidak diatur)."
+        },
+        "commission": {
+          "type": "number",
+          "description": "Biaya komisi broker (>= 0)."
+        },
+        "swap": {
+          "type": "number",
+          "description": "Biaya/kredit swap inap."
+        },
+        "useManualPnl": {
+          "type": "boolean",
+          "description": "Apakah menggunakan nilai Profit/Loss manual dari broker."
+        },
+        "manualGrossPnl": {
+          "type": "number",
+          "description": "Nilai Gross P/L manual dari broker jika useManualPnl true."
+        },
+        "pips": {
+          "type": "number",
+          "description": "Perolehan pips hasil transaksi."
+        },
+        "grossPnl": {
+          "type": "number",
+          "description": "Profit/Loss kotor dalam mata uang akun."
+        },
+        "netPnl": {
+          "type": "number",
+          "description": "Profit/Loss bersih dalam mata uang akun."
+        },
+        "rrRatio": {
+          "type": "number",
+          "description": "Rasio Risk:Reward terealisasi (R-multiple)."
+        },
+        "outcome": {
+          "type": "string",
+          "description": "Hasil akhir transaksi.",
+          "enum": ["WIN", "LOSS", "BE", "OPEN"]
+        },
+        "session": {
+          "type": "string",
+          "description": "Sesi pasar saat transaksi dieksekusi.",
+          "enum": ["Asia", "London", "New York", "Overlap"]
+        },
+        "strategy": {
+          "type": "string",
+          "description": "Nama strategi atau setup trading NMC FX.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "emotion": {
+          "type": "string",
+          "description": "Kondisi emosi saat eksekusi trade.",
+          "enum": ["Disiplin", "Tenang", "Ragu-ragu", "FOMO", "Revenge Trade", "Serakah"]
+        },
+        "tradeDate": {
+          "type": "string",
+          "description": "Tanggal transaksi dalam format YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Catatan evaluasi dan pelajaran dari trade.",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat transaksi dicatat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat transaksi terakhir diperbarui."
+        }
+      },
+      "required": [
+        "ownerId",
+        "pair",
+        "direction",
+        "lotSize",
+        "entryPrice",
+        "exitPrice",
+        "stopLoss",
+        "takeProfit",
+        "commission",
+        "swap",
+        "useManualPnl",
+        "manualGrossPnl",
+        "pips",
+        "grossPnl",
+        "netPnl",
+        "rrRatio",
+        "outcome",
+        "session",
+        "strategy",
+        "emotion",
+        "tradeDate",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil akun dan preferensi risiko milik setiap member NMC FX."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/TradingAccount" },
+      "description": "Daftar multi akun trading milik masing-masing member NMC FX (USD, IDR, IDC, CENT)."
+    },
+    "/users/{userId}/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradeEntry" },
+      "description": "Daftar entri jurnal trading privat milik masing-masing member NMC FX."
+    }
+  }
+}
