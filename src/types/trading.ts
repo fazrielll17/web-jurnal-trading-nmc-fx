@@ -57,8 +57,23 @@ export type ActiveTab =
   | 'overview'
   | 'journal'
   | 'analytics'
+  | 'probability'
   | 'calculator'
-  | 'settings';
+  | 'settings'
+  | 'admin';
+
+export const ADMIN_EMAIL = 'adenfazriel07@gmail.com';
+export const ADMIN_EMAILS: readonly string[] = [
+  'adenfazriel07@gmail.com',
+  'devriputra44@gmail.com',
+];
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return ADMIN_EMAILS.includes(email.trim().toLowerCase());
+}
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export interface UserProfile {
   uid: string;
@@ -71,8 +86,25 @@ export interface UserProfile {
   tradingStyle: TradingStyle;
   displayCurrency: DisplayCurrency;
   usdToIdrRate: number;
+  approvalStatus?: ApprovalStatus;
+  tradingId?: string;
+  brokerName?: string;
+  approvalNote?: string;
+  approvedAt?: Timestamp;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+}
+
+export interface AdminMemberRow {
+  uid: string;
+  displayName: string;
+  email: string;
+  approvalStatus: ApprovalStatus;
+  tradingId: string;
+  brokerName: string;
+  approvalNote: string;
+  accountCount: number;
+  createdAtMillis: number;
 }
 
 export interface TradingAccount {
@@ -80,11 +112,16 @@ export interface TradingAccount {
   ownerId: string;
   name: string;
   broker: string;
+  accountNumber?: string;
   currency: AccountCurrency;
   startingBalance: number;
   monthlyTarget: number;
   maxDailyLossPct: number;
   tradingStyle: TradingStyle;
+  notes?: string;
+  approvalStatus?: ApprovalStatus;
+  approvalNote?: string;
+  approvedAt?: Timestamp;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -92,11 +129,29 @@ export interface TradingAccount {
 export interface TradingAccountInput {
   name: string;
   broker: string;
+  accountNumber?: string;
   currency: AccountCurrency;
   startingBalance: number;
   monthlyTarget: number;
   maxDailyLossPct: number;
   tradingStyle: TradingStyle;
+  notes?: string;
+}
+
+export interface AdminAccountRow {
+  accountId: string;
+  ownerId: string;
+  memberName: string;
+  memberEmail: string;
+  accountName: string;
+  accountNumber: string;
+  broker: string;
+  currency: AccountCurrency;
+  tradingStyle: TradingStyle;
+  startingBalance: number;
+  notes: string;
+  approvalStatus: ApprovalStatus;
+  approvalNote: string;
 }
 
 export interface TradeEntry {
@@ -176,11 +231,16 @@ export interface DashboardStats {
   avgLoss: number;
   avgRR: number;
   totalPips: number;
+  avgPips: number;
+  totalWinPips: number;
+  totalLossPips: number;
   maxDrawdownUsd: number;
   maxDrawdownPct: number;
   bestTrade: number;
   worstTrade: number;
   currentBalance: number;
+  maxConsecutiveWins: number;
+  maxConsecutiveLosses: number;
   currentStreak: { type: 'WIN' | 'LOSS' | 'NONE'; count: number };
 }
 
@@ -205,6 +265,72 @@ export interface EquityPoint {
   cumulativePnl: number;
   drawdownPct: number;
 }
+
+export interface StreakProbability {
+  streak: number;
+  probabilityPct: number;
+  estimatedDrawdownPct: number;
+}
+
+export interface ProbabilityMetrics {
+  sampleSize: number;
+  winProbability: number; // 0-100 (closed trades)
+  lossProbability: number; // 0-100
+  beProbability: number; // 0-100
+  decisiveWinProbability: number; // win / (win + loss)
+  payoffRatio: number; // avgWin / avgLoss
+  breakevenWinrate: number; // 1 / (1 + payoffRatio) * 100
+  edgePct: number; // decisiveWinProbability - breakevenWinrate
+  expectancyR: number;
+  expectancyMoney: number;
+  kellyPct: number; // raw Kelly %
+  halfKellyPct: number; // conservative half-Kelly capped 0-5%
+  losingStreaks: StreakProbability[];
+  winningStreaks: { streak: number; probabilityPct: number }[];
+  sampleConfidence: 'Kurang' | 'Cukup' | 'Kuat';
+  edgeStatus: 'Edge Positif' | 'Impas / Netral' | 'Edge Negatif' | 'Belum Cukup Data';
+}
+
+export interface ProbabilityBandPoint {
+  trade: number;
+  expected: number;
+  optimistic: number;
+  conservative: number;
+}
+
+export interface TradingStyleMeta {
+  value: TradingStyle;
+  label: string;
+  timeframe: string;
+  description: string;
+}
+
+export const TRADING_STYLE_META: TradingStyleMeta[] = [
+  {
+    value: 'Scalping',
+    label: 'Scalping',
+    timeframe: 'M1 – M15',
+    description: 'Entry cepat, hold hitungan menit hingga beberapa jam.',
+  },
+  {
+    value: 'Swing',
+    label: 'Swing',
+    timeframe: 'H4 – D1',
+    description: 'Mengikuti struktur besar, hold harian hingga mingguan.',
+  },
+  {
+    value: 'Intraday',
+    label: 'Intraday',
+    timeframe: 'M15 – H1',
+    description: 'Posisi dibuka dan ditutup di hari yang sama.',
+  },
+  {
+    value: 'Position',
+    label: 'Position',
+    timeframe: 'D1 – W1',
+    description: 'Investasi tren jangka panjang mingguan hingga bulanan.',
+  },
+];
 
 export interface PairSpec {
   symbol: string;

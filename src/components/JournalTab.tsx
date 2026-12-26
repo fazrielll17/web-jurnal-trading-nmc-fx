@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Download, FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import {
   DisplayCurrency,
   TradeDirection,
   TradeEntry,
   TradeOutcome,
+  TradingAccount,
 } from '../types/trading';
 import {
   calculateDashboardStats,
@@ -14,9 +15,11 @@ import {
   formatSignedNumber,
   formatSignedPips,
 } from '../utils/calculations';
+import { exportTradesToExcel } from '../utils/excelExport';
 
 interface JournalTabProps {
   trades: TradeEntry[];
+  account: TradingAccount;
   startingBalance: number;
   currency: DisplayCurrency;
   accountName: string;
@@ -28,6 +31,7 @@ interface JournalTabProps {
 
 export function JournalTab({
   trades,
+  account,
   startingBalance,
   currency,
   accountName,
@@ -42,6 +46,7 @@ export function JournalTab({
   const [pairFilter, setPairFilter] = useState<string>('ALL');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const uniquePairs = useMemo(
     () => Array.from(new Set(trades.map((t) => t.pair))).sort(),
@@ -87,8 +92,34 @@ export function JournalTab({
     }
   };
 
+  const handleExportExcel = async () => {
+    try {
+      setExportingExcel(true);
+      await exportTradesToExcel(filteredTrades, account, usdToIdrRate);
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
+      {/* Account Type & Note Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141416] px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono font-bold text-orange-600 dark:text-orange-400">
+            AKUN {account.tradingStyle.toUpperCase()}
+          </span>
+          <span className="text-neutral-400">·</span>
+          <span className="font-semibold text-neutral-900 dark:text-white">{account.name}</span>
+          <span className="font-mono text-neutral-500">({account.currency})</span>
+        </div>
+        {account.notes && (
+          <p className="text-neutral-500 dark:text-neutral-400 truncate max-w-xl">
+            Catatan: {account.notes}
+          </p>
+        )}
+      </div>
+
       {/* Toolbar & Filters */}
       <div className="flex flex-col gap-4 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141416] p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -112,7 +143,7 @@ export function JournalTab({
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative flex-1 sm:flex-initial">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -tranneutral-y-1/2 text-neutral-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
               <input
                 type="text"
                 value={search}
@@ -146,6 +177,16 @@ export function JournalTab({
               <option value="BUY">BUY saja</option>
               <option value="SELL">SELL saja</option>
             </select>
+
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={filteredTrades.length === 0 || exportingExcel}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-orange-500/50 bg-orange-500/10 px-3 text-xs font-semibold text-orange-600 dark:text-orange-400 hover:bg-orange-500/20 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              {exportingExcel ? 'Membuat Excel...' : 'Excel (.xlsx)'}
+            </button>
 
             <button
               type="button"
@@ -193,6 +234,16 @@ export function JournalTab({
             Total Pips:{' '}
             <strong className="font-mono text-neutral-900 dark:text-white tabular-nums">
               {formatSignedPips(filteredStats.totalPips)}
+            </strong>
+          </span>
+          <span className="text-neutral-500 dark:text-neutral-400">
+            Max Beruntun:{' '}
+            <strong className="font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {filteredStats.maxConsecutiveWins}W
+            </strong>
+            {' / '}
+            <strong className="font-mono text-red-600 dark:text-red-400 tabular-nums">
+              {filteredStats.maxConsecutiveLosses}L
             </strong>
           </span>
         </div>

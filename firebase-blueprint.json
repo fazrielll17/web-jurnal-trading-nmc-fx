@@ -56,6 +56,31 @@
           "type": "number",
           "description": "Kurs konversi USD ke IDR."
         },
+        "approvalStatus": {
+          "type": "string",
+          "description": "Status persetujuan (ACC) admin agar member dapat memakai jurnal trading.",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "tradingId": {
+          "type": "string",
+          "description": "ID akun trading (MT4/MT5) yang diajukan member untuk verifikasi admin.",
+          "maxLength": 40
+        },
+        "brokerName": {
+          "type": "string",
+          "description": "Nama broker yang diajukan member untuk verifikasi admin.",
+          "maxLength": 60
+        },
+        "approvalNote": {
+          "type": "string",
+          "description": "Catatan atau alasan dari admin saat menyetujui/menolak verifikasi member.",
+          "maxLength": 200
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat admin menyetujui akun member."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -101,8 +126,13 @@
         },
         "broker": {
           "type": "string",
-          "description": "Nama broker opsional.",
+          "description": "Nama broker opsional (untuk pengecekan admin).",
           "maxLength": 60
+        },
+        "accountNumber": {
+          "type": "string",
+          "description": "ID / Nomor akun trading MT4/MT5 opsional (untuk pengecekan admin).",
+          "maxLength": 40
         },
         "currency": {
           "type": "string",
@@ -123,8 +153,28 @@
         },
         "tradingStyle": {
           "type": "string",
-          "description": "Gaya trading untuk akun ini.",
+          "description": "Gaya trading untuk akun ini (Scalping, Swing, Intraday, Position).",
           "enum": ["Scalping", "Intraday", "Swing", "Position"]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Catatan khusus akun trading (mis. fokus swing H4/D1 atau scalping London M5).",
+          "maxLength": 300
+        },
+        "approvalStatus": {
+          "type": "string",
+          "description": "Status persetujuan (ACC) admin untuk akun trading tambahan milik member.",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "approvalNote": {
+          "type": "string",
+          "description": "Catatan atau alasan admin terkait status ACC akun trading ini.",
+          "maxLength": 200
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat admin menyetujui akun trading ini."
         },
         "createdAt": {
           "type": "string",
@@ -302,6 +352,59 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Daftar UID admin tambahan yang dikelola langsung dari konsol server.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID admin.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["uid"]
+    },
+    "AdminLockSetting": {
+      "title": "AdminLockSetting",
+      "description": "Hash PBKDF2-SHA256 password kunci Mode Admin yang hanya dapat diakses oleh admin terverifikasi.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID admin pemilik kunci Mode Admin.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "saltHex": {
+          "type": "string",
+          "description": "Salt acak 16-byte dalam format hex.",
+          "minLength": 32,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "hashHex": {
+          "type": "string",
+          "description": "Hasil hash PBKDF2-SHA256 (32-byte) dalam format hex.",
+          "minLength": 64,
+          "maxLength": 128,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "iterations": {
+          "type": "number",
+          "description": "Jumlah iterasi PBKDF2-SHA256."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat password kunci terakhir diubah."
+        }
+      },
+      "required": ["uid", "saltHex", "hashHex", "iterations", "updatedAt"]
     }
   },
   "firestore": {
@@ -316,6 +419,14 @@
     "/users/{userId}/trades/{tradeId}": {
       "schema": { "$ref": "#/entities/TradeEntry" },
       "description": "Daftar entri jurnal trading privat milik masing-masing member NMC FX."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Daftar UID admin terotorisasi (read-only bagi pemilik/admin, tidak dapat ditulis klien)."
+    },
+    "/adminSettings/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminLockSetting" },
+      "description": "Kunci password Mode Admin (ter-hash, hanya dapat dibaca dan ditulis oleh admin pemiliknya)."
     }
   }
 }

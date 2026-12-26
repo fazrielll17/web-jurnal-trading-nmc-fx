@@ -30,6 +30,36 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isVerified() && (
+        ('email' in request.auth.token
+          && request.auth.token.email is string
+          && request.auth.token.email.lower() in [
+            'adenfazriel07@gmail.com',
+            'devriputra44@gmail.com'
+          ])
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedMember(userId) {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/users/$(userId))
+        && 'approvalStatus' in get(/databases/$(database)/documents/users/$(userId)).data
+        && get(/databases/$(database)/documents/users/$(userId)).data.approvalStatus == 'approved'
+      );
+    }
+
+    function isAccountApproved(userId, accountId) {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/users/$(userId)/accounts/$(accountId))
+        && (
+          !('approvalStatus' in get(/databases/$(database)/documents/users/$(userId)/accounts/$(accountId)).data)
+          || get(/databases/$(database)/documents/users/$(userId)/accounts/$(accountId)).data.approvalStatus == 'approved'
+        )
+      );
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -63,13 +93,17 @@ service cloud.firestore {
           'tradingStyle',
           'displayCurrency',
           'usdToIdrRate',
+          'approvalStatus',
+          'tradingId',
+          'brokerName',
+          'approvalNote',
+          'approvedAt',
           'createdAt',
           'updatedAt'
         ])
         && data.uid is string
         && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.uid == request.auth.uid
         && data.uid == userId
         && data.displayName is string
         && data.displayName.size() >= 1 && data.displayName.size() <= 80
@@ -88,6 +122,11 @@ service cloud.firestore {
         && data.displayCurrency in ['USD', 'IDR', 'IDC', 'CENT']
         && (data.usdToIdrRate is int || data.usdToIdrRate is float)
         && data.usdToIdrRate >= 1000 && data.usdToIdrRate <= 100000
+        && (!('approvalStatus' in data) || (data.approvalStatus is string && data.approvalStatus in ['pending', 'approved', 'rejected']))
+        && (!('tradingId' in data) || (data.tradingId is string && data.tradingId.size() <= 40))
+        && (!('brokerName' in data) || (data.brokerName is string && data.brokerName.size() <= 60))
+        && (!('approvalNote' in data) || (data.approvalNote is string && data.approvalNote.size() <= 200))
+        && (!('approvedAt' in data) || data.approvedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -113,23 +152,28 @@ service cloud.firestore {
           'ownerId',
           'name',
           'broker',
+          'accountNumber',
           'currency',
           'startingBalance',
           'monthlyTarget',
           'maxDailyLossPct',
           'tradingStyle',
+          'notes',
+          'approvalStatus',
+          'approvalNote',
+          'approvedAt',
           'createdAt',
           'updatedAt'
         ])
         && data.ownerId is string
         && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.ownerId == request.auth.uid
         && data.ownerId == userId
         && data.name is string
         && data.name.size() >= 1 && data.name.size() <= 60
         && data.broker is string
         && data.broker.size() <= 60
+        && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40))
         && data.currency is string
         && data.currency in ['USD', 'IDR', 'IDC', 'CENT']
         && (data.startingBalance is int || data.startingBalance is float)
@@ -140,6 +184,10 @@ service cloud.firestore {
         && data.maxDailyLossPct >= 0.1 && data.maxDailyLossPct <= 100
         && data.tradingStyle is string
         && data.tradingStyle in ['Scalping', 'Intraday', 'Swing', 'Position']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && (!('approvalStatus' in data) || (data.approvalStatus is string && data.approvalStatus in ['pending', 'approved', 'rejected']))
+        && (!('approvalNote' in data) || (data.approvalNote is string && data.approvalNote.size() <= 200))
+        && (!('approvedAt' in data) || data.approvedAt is timestamp)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -256,39 +304,144 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // Collection: /users/{userId} (PII Isolated — strictly owner only)
+    // Validation Blueprint: AdminLockSetting
+    // Constraints mirrored verbatim from firebase-blueprint.json
+    // -------------------------------------------------------------------------
+    function isValidAdminLockSetting(data, adminId) {
+      return data.keys().hasAll([
+          'uid',
+          'saltHex',
+          'hashHex',
+          'iterations',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'saltHex',
+          'hashHex',
+          'iterations',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.uid == adminId
+        && data.saltHex is string
+        && data.saltHex.size() >= 32 && data.saltHex.size() <= 64
+        && data.saltHex.matches('^[a-f0-9]+$')
+        && data.hashHex is string
+        && data.hashHex.size() >= 64 && data.hashHex.size() <= 128
+        && data.hashHex.matches('^[a-f0-9]+$')
+        && data.iterations is int
+        && data.iterations >= 100000 && data.iterations <= 500000
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /admins/{adminId} (Server-managed RBAC, read-only for self/admin)
+    // -------------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /adminSettings/{adminId} (Hashed Mode Admin lock, admin-only)
+    // -------------------------------------------------------------------------
+    match /adminSettings/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin() && isOwner(adminId);
+      allow list: if false;
+
+      allow create: if isValidId(adminId)
+        && isAdmin()
+        && isOwner(adminId)
+        && isValidAdminLockSetting(incoming(), adminId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(adminId)
+        && isAdmin()
+        && isOwner(adminId)
+        && isValidAdminLockSetting(incoming(), adminId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'saltHex',
+          'hashHex',
+          'iterations',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId} (PII Isolated — owner or verified admin)
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
 
       allow create: if isVerified()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'pending' || isAdmin())
+        && !('approvedAt' in incoming())
+        && (!('approvalNote' in incoming()) || incoming().approvalNote == '')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if isVerified()
         && isValidId(userId)
-        && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName',
-          'photoURL',
-          'startingBalance',
-          'monthlyTarget',
-          'maxDailyLossPct',
-          'tradingStyle',
-          'displayCurrency',
-          'usdToIdrRate',
-          'updatedAt'
-        ]);
+        && (
+          // Action 1: Owner updates regular profile preferences (cannot touch approvalStatus)
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoURL',
+              'startingBalance',
+              'monthlyTarget',
+              'maxDailyLossPct',
+              'tradingStyle',
+              'displayCurrency',
+              'usdToIdrRate',
+              'updatedAt'
+            ])
+          )
+          // Action 2: Owner submits or revises trading ID & broker for Admin ACC (only when not yet approved)
+          || (
+            isOwner(userId)
+            && (!('approvalStatus' in existing()) || existing().approvalStatus in ['pending', 'rejected'])
+            && incoming().approvalStatus == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'tradingId',
+              'brokerName',
+              'approvalStatus',
+              'updatedAt'
+            ])
+          )
+          // Action 3: Verified Admin approves / rejects / updates verification note
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalStatus',
+              'approvalNote',
+              'approvedAt',
+              'updatedAt'
+            ])
+            && (!('approvedAt' in incoming()) || incoming().approvedAt == request.time || incoming().approvedAt == existing().approvedAt)
+          )
+        );
 
-      allow delete: if false;
+      allow delete: if isValidId(userId) && isAdmin() && request.auth.uid != userId;
 
       // -----------------------------------------------------------------------
       // Subcollection: /users/{userId}/accounts/{accountId}
@@ -297,17 +450,19 @@ service cloud.firestore {
       match /accounts/{accountId} {
         allow get: if isValidId(userId)
           && isValidId(accountId)
-          && isOwner(userId)
-          && existing().ownerId == request.auth.uid;
+          && (isOwner(userId) && existing().ownerId == request.auth.uid || isAdmin());
 
-        allow list: if isOwner(userId)
-          && resource.data.ownerId == request.auth.uid;
+        allow list: if (isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin();
 
         allow create: if isVerified()
           && isValidId(userId)
           && isValidId(accountId)
           && isOwner(userId)
           && isValidTradingAccount(incoming(), userId)
+          && incoming().ownerId == request.auth.uid
+          && (('approvalStatus' in incoming() && incoming().approvalStatus == 'pending') || isAdmin())
+          && (!('approvedAt' in incoming()) || (isAdmin() && incoming().approvedAt == request.time))
+          && (!('approvalNote' in incoming()) || incoming().approvalNote == '')
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/users/$(userId));
@@ -315,28 +470,66 @@ service cloud.firestore {
         allow update: if isVerified()
           && isValidId(userId)
           && isValidId(accountId)
-          && isOwner(userId)
           && isValidTradingAccount(incoming(), userId)
-          && existing().ownerId == request.auth.uid
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'name',
-            'broker',
-            'currency',
-            'startingBalance',
-            'monthlyTarget',
-            'maxDailyLossPct',
-            'tradingStyle',
-            'updatedAt'
-          ]);
+          && (
+            // Action 1: Owner updates regular account fields (cannot alter approvalStatus)
+            (
+              isOwner(userId)
+              && existing().ownerId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name',
+                'broker',
+                'accountNumber',
+                'currency',
+                'startingBalance',
+                'monthlyTarget',
+                'maxDailyLossPct',
+                'tradingStyle',
+                'notes',
+                'updatedAt'
+              ])
+            )
+            // Action 2: Owner updates and resubmits a pending/rejected account for Admin ACC
+            || (
+              isOwner(userId)
+              && existing().ownerId == request.auth.uid
+              && 'approvalStatus' in existing()
+              && existing().approvalStatus in ['pending', 'rejected']
+              && incoming().approvalStatus == 'pending'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name',
+                'broker',
+                'accountNumber',
+                'currency',
+                'startingBalance',
+                'monthlyTarget',
+                'maxDailyLossPct',
+                'tradingStyle',
+                'notes',
+                'approvalStatus',
+                'updatedAt'
+              ])
+            )
+            // Action 3: Verified Admin approves / rejects / updates note on trading account
+            || (
+              isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'approvalStatus',
+                'approvalNote',
+                'approvedAt',
+                'updatedAt'
+              ])
+              && (!('approvedAt' in incoming()) || incoming().approvedAt == request.time || incoming().approvedAt == existing().approvedAt)
+            )
+          );
 
         allow delete: if isVerified()
           && isValidId(userId)
           && isValidId(accountId)
-          && isOwner(userId)
-          && existing().ownerId == request.auth.uid;
+          && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isAdmin());
       }
 
       // -----------------------------------------------------------------------
@@ -356,15 +549,18 @@ service cloud.firestore {
           && isValidId(userId)
           && isValidId(tradeId)
           && isOwner(userId)
+          && isApprovedMember(userId)
+          && (!('accountId' in incoming()) || isAccountApproved(userId, incoming().accountId))
           && isValidTradeEntry(incoming(), userId)
           && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/users/$(userId));
+          && incoming().updatedAt == request.time;
 
         allow update: if isVerified()
           && isValidId(userId)
           && isValidId(tradeId)
           && isOwner(userId)
+          && isApprovedMember(userId)
+          && (!('accountId' in incoming()) || isAccountApproved(userId, incoming().accountId))
           && isValidTradeEntry(incoming(), userId)
           && existing().ownerId == request.auth.uid
           && incoming().ownerId == existing().ownerId
@@ -402,6 +598,11 @@ service cloud.firestore {
           && isOwner(userId)
           && existing().ownerId == request.auth.uid;
       }
+    }
+
+    // Admin Collection Group read for checking member trading IDs & brokers
+    match /{path=**}/accounts/{accountId} {
+      allow list: if isAdmin();
     }
   }
 }

@@ -283,12 +283,26 @@ export function TradeModal({
                 onChange={(e) => setAccountId(e.target.value)}
                 className="h-10 w-full rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#090909] px-3 text-sm text-neutral-900 dark:text-neutral-100 focus:border-orange-500 focus:outline-none"
               >
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} ({acc.currency})
-                  </option>
-                ))}
+                {accounts.map((acc) => {
+                  const unapproved =
+                    acc.approvalStatus === 'pending' || acc.approvalStatus === 'rejected';
+                  return (
+                    <option key={acc.id} value={acc.id} disabled={unapproved}>
+                      {acc.name} ({acc.currency} · {acc.tradingStyle})
+                      {acc.approvalStatus === 'pending'
+                        ? ' — Menunggu ACC'
+                        : acc.approvalStatus === 'rejected'
+                          ? ' — Ditolak'
+                          : ''}
+                    </option>
+                  );
+                })}
               </select>
+              {selectedAccount?.notes && (
+                <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Catatan akun: {selectedAccount.notes}
+                </p>
+              )}
             </div>
           )}
 

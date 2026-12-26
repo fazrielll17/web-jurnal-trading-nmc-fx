@@ -7,6 +7,8 @@ import {
   EquityPoint,
   PairSpec,
   POPULAR_PAIRS,
+  ProbabilityBandPoint,
+  ProbabilityMetrics,
   TradeEntry,
   TradeFormInput,
   TradeOutcome,
@@ -200,6 +202,15 @@ export function calculateDashboardStats(
       : 0;
 
   const totalPips = round(closed.reduce((acc, t) => acc + t.pips, 0), 1);
+  const totalWinPips = round(
+    winsArr.reduce((acc, t) => acc + Math.max(0, t.pips), 0),
+    1,
+  );
+  const totalLossPips = round(
+    lossArr.reduce((acc, t) => acc + Math.min(0, t.pips), 0),
+    1,
+  );
+  const avgPips = closed.length > 0 ? round(totalPips / closed.length, 1) : 0;
 
   const bestTrade =
     closed.length > 0 ? round(Math.max(...closed.map((t) => t.netPnl)), 2) : 0;
@@ -227,6 +238,25 @@ export function calculateDashboardStats(
     const ddPct = peak > 0 ? (ddUsd / peak) * 100 : 0;
     if (ddUsd > maxDrawdownUsd) maxDrawdownUsd = ddUsd;
     if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
+  }
+
+  let maxConsecutiveWins = 0;
+  let maxConsecutiveLosses = 0;
+  let runWins = 0;
+  let runLosses = 0;
+  for (const t of sorted) {
+    if (t.outcome === 'WIN') {
+      runWins += 1;
+      runLosses = 0;
+      if (runWins > maxConsecutiveWins) maxConsecutiveWins = runWins;
+    } else if (t.outcome === 'LOSS') {
+      runLosses += 1;
+      runWins = 0;
+      if (runLosses > maxConsecutiveLosses) maxConsecutiveLosses = runLosses;
+    } else if (t.outcome === 'BE') {
+      runWins = 0;
+      runLosses = 0;
+    }
   }
 
   let streakType: 'WIN' | 'LOSS' | 'NONE' = 'NONE';
@@ -262,11 +292,16 @@ export function calculateDashboardStats(
     avgLoss,
     avgRR,
     totalPips,
+    avgPips,
+    totalWinPips,
+    totalLossPips,
     maxDrawdownUsd: round(maxDrawdownUsd, 2),
     maxDrawdownPct: round(maxDrawdownPct, 2),
     bestTrade,
     worstTrade,
     currentBalance: round(safeStart + netPnl, 2),
+    maxConsecutiveWins,
+    maxConsecutiveLosses,
     currentStreak: { type: streakType, count: streakCount },
   };
 }
@@ -507,4 +542,182 @@ export function exportTradesToCSV(
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export function calculateProbabilityMetrics(
+  stats: DashboardStats,
+  riskPerTradePct = 1,
+): ProbabilityMetrics {
+  const closed = stats.closedTrades;
+  const decisive = stats.wins + stats.losses;
+  const safeRisk = clamp(riskPerTradePct, 0.1, 20);
+
+  const winProbability = closed > 0 ? round((stats.wins / closed) * 100, 1) : 0;
+  const lossProbability = closed > 0 ? round((stats.losses / closed) * 100, 1) : 0;
+  const beProbability = closed > 0 ? round((stats.breakevens / closed) * 100, 1) : 0;
+  const decisiveWinProbability =
+    decisive > 0 ? round((stats.wins / decisive) * 100, 1) : 0;
+
+  let payoffRatio = 0;
+  if (stats.avgLoss > 0) {
+    payoffRatio = round(stats.avgWin / stats.avgLoss, 2);
+  } else if (stats.avgRR > 0) {
+    payoffRatio = round(stats.avgRR, 2);
+  } else if (stats.avgWin > 0) {
+    payoffRatio = 3.0;
+  }
+
+  const breakevenWinrate =
+    payoffRatio > 0 ? round((1 / (1 + payoffRatio)) * 100, 1) : 0;
+
+  const p = decisive > 0 ? stats.wins / decisive : 0;
+  const q = decisive > 0 ? stats.losses / decisive : 0;
+
+  const edgePct =
+    decisive > 0 && payoffRatio > 0
+      ? round(decisiveWinProbability - breakevenWinrate, 1)
+      : 0;
+
+  const expectancyR =
+    decisive > 0 && payoffRatio > 0 ? round(p * payoffRatio - q, 2) : 0;
+
+  const rawKelly =
+    decisive > 0 && payoffRatio > 0 ? (p - q / payoffRatio) * 100 : 0;
+  const kellyPct = round(rawKelly, 1);
+  const halfKellyPct = round(clamp(rawKelly / 2, 0, 5), 2);
+
+  // Use overall closed rate for streak probabilities so BE trades don't distort risk estimate
+  const lossProbFrac = closed > 0 ? stats.losses / closed : 0;
+  const winProbFrac = closed > 0 ? stats.wins / closed : 0;
+
+  const losingStreaks = [2, 3, 4, 5, 6, 8, 10].map((streak) => ({
+    streak,
+    probabilityPct: round(Math.pow(lossProbFrac, streak) * 100, 2),
+    estimatedDrawdownPct: round(
+      (1 - Math.pow(1 - safeRisk / 100, streak)) * 100,
+      2,
+    ),
+  }));
+
+  const winningStreaks = [2, 3, 4, 5].map((streak) => ({
+    streak,
+    probabilityPct: round(Math.pow(winProbFrac, streak) * 100, 2),
+  }));
+
+  const sampleConfidence: ProbabilityMetrics['sampleConfidence'] =
+    closed < 10 ? 'Kurang' : closed < 30 ? 'Cukup' : 'Kuat';
+
+  let edgeStatus: ProbabilityMetrics['edgeStatus'] = 'Belum Cukup Data';
+  if (decisive >= 1 && payoffRatio > 0) {
+    if (edgePct > 1.5) edgeStatus = 'Edge Positif';
+    else if (edgePct < -1.5) edgeStatus = 'Edge Negatif';
+    else edgeStatus = 'Impas / Netral';
+  }
+
+  return {
+    sampleSize: closed,
+    winProbability,
+    lossProbability,
+    beProbability,
+    decisiveWinProbability,
+    payoffRatio,
+    breakevenWinrate,
+    edgePct,
+    expectancyR,
+    expectancyMoney: stats.expectancy,
+    kellyPct,
+    halfKellyPct,
+    losingStreaks,
+    winningStreaks,
+    sampleConfidence,
+    edgeStatus,
+  };
+}
+
+/** Log-space binomial PMF to stay numerically stable up to hundreds of trades */
+function binomialPMF(n: number, k: number, p: number): number {
+  if (k < 0 || k > n) return 0;
+  if (p <= 0) return k === 0 ? 1 : 0;
+  if (p >= 1) return k === n ? 1 : 0;
+  let logC = 0;
+  for (let i = 1; i <= k; i++) {
+    logC += Math.log(n - k + i) - Math.log(i);
+  }
+  const logProb = logC + k * Math.log(p) + (n - k) * Math.log(1 - p);
+  return Math.exp(logProb);
+}
+
+export function simulateProbabilityScenario(
+  startBalance: number,
+  winratePct: number,
+  avgWinR: number,
+  riskPct: number,
+  totalTrades: number,
+  targetProfitPct: number,
+): {
+  points: ProbabilityBandPoint[];
+  probProfitPct: number;
+  probLossPct: number;
+  probTargetPct: number;
+  expectancyR: number;
+  breakevenWrPct: number;
+  finalExpected: number;
+  finalOptimistic: number;
+  finalConservative: number;
+} {
+  const safeStart = Math.max(1, startBalance || 1000);
+  const p = clamp(winratePct / 100, 0.01, 0.99);
+  const q = 1 - p;
+  const r = clamp(riskPct / 100, 0.001, 0.25);
+  const R = clamp(avgWinR, 0.2, 10);
+  const n = Math.round(clamp(totalTrades, 5, 150));
+
+  const expectancyR = p * R - q;
+  const breakevenWrPct = (1 / (1 + R)) * 100;
+
+  const equityForWins = (wins: number, t: number) =>
+    safeStart * Math.pow(1 + r * R, wins) * Math.pow(1 - r, Math.max(0, t - wins));
+
+  const points: ProbabilityBandPoint[] = [];
+  for (let t = 0; t <= n; t++) {
+    const meanW = t * p;
+    const stdW = Math.sqrt(t * p * q);
+    const wOpt = Math.min(t, meanW + stdW);
+    const wCons = Math.max(0, meanW - stdW);
+    points.push({
+      trade: t,
+      expected: round(equityForWins(meanW, t), 2),
+      optimistic: round(equityForWins(wOpt, t), 2),
+      conservative: round(equityForWins(wCons, t), 2),
+    });
+  }
+
+  let probProfit = 0;
+  let probTarget = 0;
+  const targetEquity = safeStart * (1 + Math.max(0, targetProfitPct) / 100);
+
+  for (let w = 0; w <= n; w++) {
+    const pmf = binomialPMF(n, w, p);
+    const eq = equityForWins(w, n);
+    if (eq >= safeStart) probProfit += pmf;
+    if (eq >= targetEquity) probTarget += pmf;
+  }
+
+  const last = points[points.length - 1] || {
+    expected: safeStart,
+    optimistic: safeStart,
+    conservative: safeStart,
+  };
+
+  return {
+    points,
+    probProfitPct: round(clamp(probProfit * 100, 0, 100), 1),
+    probLossPct: round(clamp((1 - probProfit) * 100, 0, 100), 1),
+    probTargetPct: round(clamp(probTarget * 100, 0, 100), 1),
+    expectancyR: round(expectancyR, 2),
+    breakevenWrPct: round(breakevenWrPct, 1),
+    finalExpected: last.expected,
+    finalOptimistic: last.optimistic,
+    finalConservative: last.conservative,
+  };
 }

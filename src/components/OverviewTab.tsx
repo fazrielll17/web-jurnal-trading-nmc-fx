@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Database, Plus, TrendingDown, TrendingUp } from 'lucide-react';
+import { Activity, Database, Plus, TrendingDown, TrendingUp } from 'lucide-react';
 import {
   BreakdownStat,
   DashboardStats,
@@ -20,6 +20,7 @@ import {
   TradingAccount,
 } from '../types/trading';
 import {
+  calculateProbabilityMetrics,
   formatAxisMoney,
   formatMoney,
   formatSignedNumber,
@@ -39,6 +40,7 @@ interface OverviewTabProps {
   onSeedSamples: () => Promise<void>;
   seeding: boolean;
   onGoToJournal: () => void;
+  onGoToProbability: () => void;
 }
 
 export function OverviewTab({
@@ -54,9 +56,11 @@ export function OverviewTab({
   onSeedSamples,
   seeding,
   onGoToJournal,
+  onGoToProbability,
 }: OverviewTabProps) {
   const currency: DisplayCurrency = account.currency || 'USD';
   const rate = usdToIdrRate || 16200;
+  const prob = calculateProbabilityMetrics(stats, Math.min(3, Math.max(0.5, account.maxDailyLossPct / 2)));
 
   if (loading) {
     return (
@@ -140,6 +144,39 @@ export function OverviewTab({
 
   return (
     <div className="space-y-6">
+      {/* Active Account Type & Note Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141416] px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="font-mono font-bold text-orange-600 dark:text-orange-400">
+            AKUN {account.tradingStyle.toUpperCase()}
+          </span>
+          <span className="text-neutral-400">·</span>
+          <span className="font-semibold text-neutral-900 dark:text-white truncate">
+            {account.name}
+          </span>
+          {account.notes && (
+            <>
+              <span className="hidden sm:inline text-neutral-400">—</span>
+              <span className="text-neutral-500 dark:text-neutral-400 truncate max-w-md">
+                {account.notes}
+              </span>
+            </>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={onGoToProbability}
+          className="inline-flex items-center gap-1.5 font-semibold text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap shrink-0"
+        >
+          <Activity className="h-3.5 w-3.5" />
+          <span>
+            {prob.edgeStatus} ({prob.edgePct > 0 ? '+' : ''}
+            {prob.edgePct.toFixed(1)}% Edge) →
+          </span>
+        </button>
+      </div>
+
       {/* Primary KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {/* Net P/L */}
@@ -215,6 +252,59 @@ export function OverviewTab({
           </p>
           <p className="mt-1.5 font-mono text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
             Max Drawdown {stats.maxDrawdownPct.toFixed(2)}% ({formatMoney(stats.maxDrawdownUsd, currency, rate)})
+          </p>
+        </div>
+      </div>
+
+      {/* Secondary Stats Strip: Total Trade, Consecutive Profit/Loss, Total Pips, Probabilitas */}
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141416] px-5 py-4">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">Total Trade</p>
+          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-neutral-900 dark:text-white">
+            {stats.totalTrades} Trade
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
+            {stats.closedTrades} closed · {stats.openTrades} open
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141416] px-5 py-4">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">Consecutive Profit</p>
+          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {stats.maxConsecutiveWins}x Win
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
+            Max beruntun · Aktif:{' '}
+            {stats.currentStreak.type === 'WIN' ? `${stats.currentStreak.count}x` : '0x'}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141416] px-5 py-4">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">Consecutive Loss</p>
+          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-red-600 dark:text-red-400">
+            {stats.maxConsecutiveLosses}x Loss
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
+            Max beruntun · Aktif:{' '}
+            {stats.currentStreak.type === 'LOSS' ? `${stats.currentStreak.count}x` : '0x'}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#141416] px-5 py-4">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">Total Pips &amp; Prob. Win</p>
+          <p
+            className={`mt-1 font-mono text-xl font-bold tabular-nums ${
+              stats.totalPips > 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : stats.totalPips < 0
+                  ? 'text-red-600 dark:text-red-400'
+                  : 'text-neutral-900 dark:text-white'
+            }`}
+          >
+            {formatSignedPips(stats.totalPips)} pips
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
+            Avg {formatSignedPips(stats.avgPips)} · Prob. {prob.winProbability.toFixed(1)}%
           </p>
         </div>
       </div>

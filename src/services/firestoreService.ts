@@ -1,6 +1,7 @@
 import { User } from 'firebase/auth';
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -16,6 +17,10 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AccountCurrency,
+  isAdminEmail,
+  AdminAccountRow,
+  AdminMemberRow,
+  ApprovalStatus,
   DisplayCurrency,
   TradeEntry,
   TradeFormInput,
@@ -54,6 +59,8 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     const email = (user.email || 'member@nmcfx.local').trim().slice(0, 160);
     const photoURL = user.photoURL ? user.photoURL.slice(0, 500) : undefined;
 
+    const isInitialAdmin = Boolean(user.emailVerified) && isAdminEmail(user.email);
+
     const payload: Record<string, unknown> = {
       uid,
       displayName: displayName || 'Trader NMC FX',
@@ -64,6 +71,10 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       tradingStyle: 'Intraday' as TradingStyle,
       displayCurrency: 'USD' as DisplayCurrency,
       usdToIdrRate: 16200,
+      approvalStatus: (isInitialAdmin ? 'approved' : 'pending') as ApprovalStatus,
+      tradingId: '',
+      brokerName: '',
+      approvalNote: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -133,18 +144,25 @@ export async function ensureDefaultAccount(
 
     const defaultId = 'default-account';
     const ref = doc(db, colPath, defaultId);
-    const payload = {
+    const payload: Record<string, unknown> = {
       ownerId: uid,
       name: 'Akun Utama',
-      broker: '',
+      broker: (profile.brokerName || '').trim().slice(0, 60),
+      accountNumber: (profile.tradingId || '').trim().slice(0, 40),
       currency: (profile.displayCurrency || 'USD') as AccountCurrency,
       startingBalance: clampNum(profile.startingBalance, 1, 100000000000, 1000),
       monthlyTarget: clampNum(profile.monthlyTarget, 0, 100000000000, 0),
       maxDailyLossPct: clampNum(profile.maxDailyLossPct, 0.1, 100, 3),
       tradingStyle: profile.tradingStyle || ('Intraday' as TradingStyle),
+      notes: '',
+      approvalStatus: (isAdminEmail(profile.email) ? 'approved' : 'pending') as ApprovalStatus,
+      approvalNote: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (isAdminEmail(profile.email)) {
+      payload.approvedAt = serverTimestamp();
+    }
     await setDoc(ref, payload);
     const created = await getDoc(ref);
     return { id: created.id, ...(created.data() as Omit<TradingAccount, 'id'>) };
@@ -156,24 +174,33 @@ export async function ensureDefaultAccount(
 export async function createTradingAccount(
   uid: string,
   input: TradingAccountInput,
+  isAdminUser = false,
 ): Promise<string> {
   const accountId = makeDocId('acc');
   const path = `users/${uid}/accounts/${accountId}`;
   const ref = doc(db, 'users', uid, 'accounts', accountId);
 
   try {
-    await setDoc(ref, {
+    const payload: Record<string, unknown> = {
       ownerId: uid,
       name: (input.name.trim() || 'Akun Trading Baru').slice(0, 60),
       broker: (input.broker || '').trim().slice(0, 60),
+      accountNumber: (input.accountNumber || '').trim().slice(0, 40),
       currency: input.currency,
       startingBalance: clampNum(input.startingBalance, 1, 100000000000, 1000),
       monthlyTarget: clampNum(input.monthlyTarget, 0, 100000000000, 0),
       maxDailyLossPct: clampNum(input.maxDailyLossPct, 0.1, 100, 3),
       tradingStyle: input.tradingStyle,
+      notes: (input.notes || '').trim().slice(0, 300),
+      approvalStatus: (isAdminUser ? 'approved' : 'pending') as ApprovalStatus,
+      approvalNote: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (isAdminUser) {
+      payload.approvedAt = serverTimestamp();
+    }
+    await setDoc(ref, payload);
     return accountId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -184,21 +211,28 @@ export async function updateTradingAccount(
   uid: string,
   accountId: string,
   input: TradingAccountInput,
+  resubmitForApproval = false,
 ): Promise<void> {
   const path = `users/${uid}/accounts/${accountId}`;
   const ref = doc(db, 'users', uid, 'accounts', accountId);
 
   try {
-    await updateDoc(ref, {
+    const payload: Record<string, unknown> = {
       name: (input.name.trim() || 'Akun Trading').slice(0, 60),
       broker: (input.broker || '').trim().slice(0, 60),
+      accountNumber: (input.accountNumber || '').trim().slice(0, 40),
       currency: input.currency,
       startingBalance: clampNum(input.startingBalance, 1, 100000000000, 1000),
       monthlyTarget: clampNum(input.monthlyTarget, 0, 100000000000, 0),
       maxDailyLossPct: clampNum(input.maxDailyLossPct, 0.1, 100, 3),
       tradingStyle: input.tradingStyle,
+      notes: (input.notes || '').trim().slice(0, 300),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (resubmitForApproval) {
+      payload.approvalStatus = 'pending' as ApprovalStatus;
+    }
+    await updateDoc(ref, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -541,3 +575,306 @@ export async function seedSampleTrades(
 }
 
 export type SortableTrade = TradeEntry;
+
+// -----------------------------------------------------------------------------
+// Admin Mode: Read-only directory of members, trading IDs, and brokers
+// Strictly gated by Firestore Security Rules (isAdmin())
+// -----------------------------------------------------------------------------
+export async function checkIsAdminDoc(uid: string): Promise<boolean> {
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export interface StoredAdminLock {
+  uid: string;
+  saltHex: string;
+  hashHex: string;
+  iterations: number;
+}
+
+export async function getAdminLockSetting(
+  adminUid: string,
+): Promise<StoredAdminLock | null> {
+  const path = `adminSettings/${adminUid}`;
+  try {
+    const snap = await getDoc(doc(db, 'adminSettings', adminUid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Partial<StoredAdminLock>;
+    if (!data.saltHex || !data.hashHex || typeof data.iterations !== 'number') {
+      return null;
+    }
+    return {
+      uid: adminUid,
+      saltHex: data.saltHex,
+      hashHex: data.hashHex,
+      iterations: data.iterations,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveAdminLockSetting(
+  adminUid: string,
+  payload: { saltHex: string; hashHex: string; iterations: number },
+  isCreate: boolean,
+): Promise<void> {
+  const path = `adminSettings/${adminUid}`;
+  const ref = doc(db, 'adminSettings', adminUid);
+  try {
+    if (isCreate) {
+      await setDoc(ref, {
+        uid: adminUid,
+        saltHex: payload.saltHex,
+        hashHex: payload.hashHex,
+        iterations: payload.iterations,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        saltHex: payload.saltHex,
+        hashHex: payload.hashHex,
+        iterations: payload.iterations,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      isCreate ? OperationType.CREATE : OperationType.UPDATE,
+      path,
+    );
+  }
+}
+
+export async function submitMemberVerification(
+  uid: string,
+  tradingId: string,
+  brokerName: string,
+): Promise<void> {
+  const path = `users/${uid}`;
+  const ref = doc(db, 'users', uid);
+
+  try {
+    await updateDoc(ref, {
+      tradingId: tradingId.trim().slice(0, 40),
+      brokerName: brokerName.trim().slice(0, 60),
+      approvalStatus: 'pending' as ApprovalStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateMemberApprovalStatus(
+  targetUid: string,
+  status: ApprovalStatus,
+  note = '',
+): Promise<void> {
+  const path = `users/${targetUid}`;
+  const ref = doc(db, 'users', targetUid);
+
+  try {
+    const payload: Record<string, unknown> = {
+      approvalStatus: status,
+      approvalNote: note.trim().slice(0, 200),
+      updatedAt: serverTimestamp(),
+    };
+    if (status === 'approved') {
+      payload.approvedAt = serverTimestamp();
+    }
+    await updateDoc(ref, payload);
+
+    // When a member is approved, also auto-approve their initial default-account if it exists and is pending
+    if (status === 'approved') {
+      const defaultAccRef = doc(db, 'users', targetUid, 'accounts', 'default-account');
+      const defaultAccSnap = await getDoc(defaultAccRef);
+      if (defaultAccSnap.exists()) {
+        const accData = defaultAccSnap.data() as Partial<TradingAccount>;
+        if (accData.approvalStatus === 'pending') {
+          await updateDoc(defaultAccRef, {
+            approvalStatus: 'approved' as ApprovalStatus,
+            approvalNote: '',
+            approvedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateAccountApprovalStatus(
+  ownerId: string,
+  accountId: string,
+  status: ApprovalStatus,
+  note = '',
+): Promise<void> {
+  const path = `users/${ownerId}/accounts/${accountId}`;
+  const ref = doc(db, 'users', ownerId, 'accounts', accountId);
+
+  try {
+    const payload: Record<string, unknown> = {
+      approvalStatus: status,
+      approvalNote: note.trim().slice(0, 200),
+      updatedAt: serverTimestamp(),
+    };
+    if (status === 'approved') {
+      payload.approvedAt = serverTimestamp();
+    }
+    await updateDoc(ref, payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchAdminDirectory(): Promise<{
+  totalMembers: number;
+  members: AdminMemberRow[];
+  rows: AdminAccountRow[];
+}> {
+  try {
+    const [usersSnap, accountsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'users'), limit(200))),
+      getDocs(query(collectionGroup(db, 'accounts'), limit(250))),
+    ]);
+
+    const userMap = new Map<string, { displayName: string; email: string }>();
+    const accountCounts = new Map<string, number>();
+
+    const rows: AdminAccountRow[] = [];
+    accountsSnap.forEach((d) => {
+      const acc = d.data() as Partial<TradingAccount>;
+      const ownerId = acc.ownerId || '';
+      if (ownerId) {
+        accountCounts.set(ownerId, (accountCounts.get(ownerId) || 0) + 1);
+      }
+      const rawAccStatus = acc.approvalStatus;
+      const accApprovalStatus: ApprovalStatus =
+        rawAccStatus === 'approved' || rawAccStatus === 'rejected' || rawAccStatus === 'pending'
+          ? rawAccStatus
+          : 'approved';
+      rows.push({
+        accountId: d.id,
+        ownerId,
+        memberName: 'Member NMC FX',
+        memberEmail: '-',
+        accountName: acc.name || 'Akun Trading',
+        accountNumber: (acc.accountNumber || '').trim(),
+        broker: (acc.broker || '').trim(),
+        currency: (acc.currency || 'USD') as AccountCurrency,
+        tradingStyle: (acc.tradingStyle || 'Intraday') as TradingStyle,
+        startingBalance: Number(acc.startingBalance) || 0,
+        notes: (acc.notes || '').trim(),
+        approvalStatus: accApprovalStatus,
+        approvalNote: (acc.approvalNote || '').trim(),
+      });
+    });
+
+    const members: AdminMemberRow[] = [];
+    usersSnap.forEach((d) => {
+      const data = d.data() as Partial<UserProfile>;
+      const displayName = (data.displayName || 'Member NMC FX').trim();
+      const email = (data.email || '-').trim();
+      userMap.set(d.id, { displayName, email });
+
+      // Fallback tradingId/broker from member's first account if profile fields are blank
+      const firstAcc = rows.find((r) => r.ownerId === d.id && (r.accountNumber || r.broker));
+      const isBootstrapAdmin = isAdminEmail(email);
+      const rawStatus = data.approvalStatus;
+      const approvalStatus: ApprovalStatus = isBootstrapAdmin
+        ? 'approved'
+        : rawStatus === 'approved' || rawStatus === 'rejected' || rawStatus === 'pending'
+          ? rawStatus
+          : 'pending';
+
+      members.push({
+        uid: d.id,
+        displayName,
+        email,
+        approvalStatus,
+        tradingId: (data.tradingId || firstAcc?.accountNumber || '').trim(),
+        brokerName: (data.brokerName || firstAcc?.broker || '').trim(),
+        approvalNote: (data.approvalNote || '').trim(),
+        accountCount: accountCounts.get(d.id) || 0,
+        createdAtMillis: data.createdAt?.toMillis?.() ?? 0,
+      });
+    });
+
+    // Hydrate owner display name/email onto account rows
+    rows.forEach((r) => {
+      const info = userMap.get(r.ownerId);
+      if (info) {
+        r.memberName = info.displayName;
+        r.memberEmail = info.email;
+      }
+    });
+
+    const statusOrder: Record<ApprovalStatus, number> = {
+      pending: 0,
+      rejected: 1,
+      approved: 2,
+    };
+    members.sort((a, b) => {
+      const diff = statusOrder[a.approvalStatus] - statusOrder[b.approvalStatus];
+      if (diff !== 0) return diff;
+      return b.createdAtMillis - a.createdAtMillis;
+    });
+
+    rows.sort((a, b) => {
+      const statusDiff = statusOrder[a.approvalStatus] - statusOrder[b.approvalStatus];
+      if (statusDiff !== 0) return statusDiff;
+      const byName = a.memberName.localeCompare(b.memberName);
+      if (byName !== 0) return byName;
+      return a.accountName.localeCompare(b.accountName);
+    });
+
+    return {
+      totalMembers: Math.max(
+        userMap.size,
+        new Set(rows.map((r) => r.ownerId).filter(Boolean)).size,
+      ),
+      members,
+      rows,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'admin-directory');
+  }
+}
+
+export async function adminDeleteTradingAccount(
+  ownerId: string,
+  accountId: string,
+): Promise<void> {
+  const path = `users/${ownerId}/accounts/${accountId}`;
+  try {
+    await deleteDoc(doc(db, 'users', ownerId, 'accounts', accountId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function adminDeleteMember(targetUid: string): Promise<number> {
+  const userPath = `users/${targetUid}`;
+  try {
+    const accountsSnap = await getDocs(
+      query(collection(db, 'users', targetUid, 'accounts'), limit(100)),
+    );
+    const batch = writeBatch(db);
+    accountsSnap.forEach((accDoc) => {
+      batch.delete(accDoc.ref);
+    });
+    batch.delete(doc(db, 'users', targetUid));
+    await batch.commit();
+    return accountsSnap.size;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, userPath);
+  }
+}

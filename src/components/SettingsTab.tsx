@@ -48,7 +48,6 @@ export function SettingsTab({
   const [defaultCurrency, setDefaultCurrency] = useState<AccountCurrency>(
     profile.displayCurrency || 'USD',
   );
-  const [usdToIdrRate, setUsdToIdrRate] = useState(String(profile.usdToIdrRate));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -57,7 +56,6 @@ export function SettingsTab({
   useEffect(() => {
     setDisplayName(profile.displayName);
     setDefaultCurrency(profile.displayCurrency || 'USD');
-    setUsdToIdrRate(String(profile.usdToIdrRate));
   }, [profile]);
 
   const handleSubmitProfile = async (e: React.FormEvent) => {
@@ -72,7 +70,7 @@ export function SettingsTab({
         maxDailyLossPct: profile.maxDailyLossPct,
         tradingStyle: profile.tradingStyle,
         displayCurrency: defaultCurrency,
-        usdToIdrRate: Math.min(100000, Math.max(1000, parseFloat(usdToIdrRate) || 16200)),
+        usdToIdrRate: Math.min(100000, Math.max(1000, profile.usdToIdrRate || 16200)),
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
@@ -135,7 +133,7 @@ export function SettingsTab({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <p className="truncate font-display text-sm font-bold text-neutral-900 dark:text-white">
                         {acc.name}
                       </p>
@@ -143,9 +141,51 @@ export function SettingsTab({
                         {acc.currency}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400 truncate">
-                      {acc.tradingStyle}
+                    <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-200">
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          acc.tradingStyle === 'Swing'
+                            ? 'bg-orange-500'
+                            : acc.tradingStyle === 'Scalping'
+                              ? 'bg-white dark:bg-orange-300 border border-orange-500'
+                              : 'bg-neutral-400'
+                        }`}
+                      />
+                      Akun {acc.tradingStyle}
                     </p>
+                    {(acc.accountNumber || acc.broker) && (
+                      <p className="mt-1 font-mono text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+                        {acc.broker ? acc.broker : 'Broker -'}
+                        {acc.accountNumber ? ` · ID ${acc.accountNumber}` : ''}
+                      </p>
+                    )}
+                    {acc.notes && (
+                      <p className="mt-1 text-[11px] leading-snug text-neutral-500 dark:text-neutral-400 line-clamp-2">
+                        {acc.notes}
+                      </p>
+                    )}
+                    <div className="mt-2">
+                      <span
+                        className={`font-mono text-[10px] font-bold ${
+                          acc.approvalStatus === 'pending'
+                            ? 'text-orange-600 dark:text-orange-400'
+                            : acc.approvalStatus === 'rejected'
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {acc.approvalStatus === 'pending'
+                          ? 'MENUNGGU ACC ADMIN'
+                          : acc.approvalStatus === 'rejected'
+                            ? 'DITOLAK ADMIN'
+                            : 'SUDAH ACC'}
+                      </span>
+                      {acc.approvalStatus === 'rejected' && acc.approvalNote && (
+                        <p className="mt-0.5 text-[11px] text-red-600 dark:text-red-400">
+                          Alasan: {acc.approvalNote}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
@@ -240,10 +280,10 @@ export function SettingsTab({
       >
         <div>
           <h2 className="font-display text-base font-bold text-neutral-900 dark:text-white">
-            Profil Member &amp; Kurs Konversi
+            Profil Member
           </h2>
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            Kurs USD ke IDR digunakan untuk mengestimasi profit/loss otomatis pada akun IDR dan IDC.
+            Atur nama tampilan dan mata uang default saat membuat akun trading baru.
           </p>
         </div>
 
@@ -274,7 +314,7 @@ export function SettingsTab({
             />
           </div>
 
-          <div>
+          <div className="sm:col-span-2">
             <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1.5">
               Mata Uang Default Akun Baru
             </label>
@@ -294,21 +334,6 @@ export function SettingsTab({
                 </button>
               ))}
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1.5">
-              Kurs USD ke IDR
-            </label>
-            <input
-              type="number"
-              min="1000"
-              max="100000"
-              step="100"
-              value={usdToIdrRate}
-              onChange={(e) => setUsdToIdrRate(e.target.value)}
-              className="h-10 w-full rounded-lg border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#090909] px-3 font-mono text-sm tabular-nums text-neutral-900 dark:text-neutral-100 focus:border-orange-500 focus:outline-none"
-            />
           </div>
         </div>
 
