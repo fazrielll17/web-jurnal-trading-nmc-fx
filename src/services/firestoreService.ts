@@ -65,8 +65,8 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       uid,
       displayName: displayName || 'Trader NMC FX',
       email,
-      startingBalance: 1000,
-      monthlyTarget: 150,
+      startingBalance: 0,
+      monthlyTarget: 0,
       maxDailyLossPct: 3,
       tradingStyle: 'Intraday' as TradingStyle,
       displayCurrency: 'USD' as DisplayCurrency,
@@ -109,7 +109,7 @@ export async function updateUserProfile(
   try {
     await updateDoc(ref, {
       displayName: (updates.displayName.trim() || 'Trader NMC FX').slice(0, 80),
-      startingBalance: clampNum(updates.startingBalance, 1, 100000000000, 1000),
+      startingBalance: clampNum(updates.startingBalance, 0, 100000000000, 0),
       monthlyTarget: clampNum(updates.monthlyTarget, 0, 100000000000, 0),
       maxDailyLossPct: clampNum(updates.maxDailyLossPct, 0.1, 100, 3),
       tradingStyle: updates.tradingStyle,
@@ -150,7 +150,7 @@ export async function ensureDefaultAccount(
       broker: (profile.brokerName || '').trim().slice(0, 60),
       accountNumber: (profile.tradingId || '').trim().slice(0, 40),
       currency: (profile.displayCurrency || 'USD') as AccountCurrency,
-      startingBalance: clampNum(profile.startingBalance, 1, 100000000000, 1000),
+      startingBalance: clampNum(profile.startingBalance, 0, 100000000000, 0),
       monthlyTarget: clampNum(profile.monthlyTarget, 0, 100000000000, 0),
       maxDailyLossPct: clampNum(profile.maxDailyLossPct, 0.1, 100, 3),
       tradingStyle: profile.tradingStyle || ('Intraday' as TradingStyle),
@@ -187,7 +187,7 @@ export async function createTradingAccount(
       broker: (input.broker || '').trim().slice(0, 60),
       accountNumber: (input.accountNumber || '').trim().slice(0, 40),
       currency: input.currency,
-      startingBalance: clampNum(input.startingBalance, 1, 100000000000, 1000),
+      startingBalance: clampNum(input.startingBalance, 0, 100000000000, 0),
       monthlyTarget: clampNum(input.monthlyTarget, 0, 100000000000, 0),
       maxDailyLossPct: clampNum(input.maxDailyLossPct, 0.1, 100, 3),
       tradingStyle: input.tradingStyle,
@@ -222,7 +222,7 @@ export async function updateTradingAccount(
       broker: (input.broker || '').trim().slice(0, 60),
       accountNumber: (input.accountNumber || '').trim().slice(0, 40),
       currency: input.currency,
-      startingBalance: clampNum(input.startingBalance, 1, 100000000000, 1000),
+      startingBalance: clampNum(input.startingBalance, 0, 100000000000, 0),
       monthlyTarget: clampNum(input.monthlyTarget, 0, 100000000000, 0),
       maxDailyLossPct: clampNum(input.maxDailyLossPct, 0.1, 100, 3),
       tradingStyle: input.tradingStyle,
@@ -318,6 +318,7 @@ function buildTradePayload(
     emotion: input.emotion,
     tradeDate,
     notes: (input.notes || '').trim().slice(0, 1000),
+    hasImage: Boolean(input.hasImage),
   };
 
   if (input.accountId && /^[a-zA-Z0-9_\-]+$/.test(input.accountId)) {
@@ -375,11 +376,64 @@ export async function updateTrade(
 export async function deleteTrade(uid: string, tradeId: string): Promise<void> {
   const path = `users/${uid}/trades/${tradeId}`;
   const ref = doc(db, 'users', uid, 'trades', tradeId);
+  const imgRef = doc(db, 'users', uid, 'tradeImages', tradeId);
 
   try {
     await deleteDoc(ref);
+    try {
+      await deleteDoc(imgRef);
+    } catch {
+      // ignore when trade has no attached analysis image
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function getTradeImage(
+  uid: string,
+  tradeId: string,
+): Promise<string | null> {
+  const path = `users/${uid}/tradeImages/${tradeId}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'tradeImages', tradeId));
+    if (!snap.exists()) return null;
+    const data = snap.data() as { imageData?: string };
+    return typeof data.imageData === 'string' ? data.imageData : null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveTradeImage(
+  uid: string,
+  tradeId: string,
+  imageData: string,
+): Promise<void> {
+  const path = `users/${uid}/tradeImages/${tradeId}`;
+  const ref = doc(db, 'users', uid, 'tradeImages', tradeId);
+  try {
+    await setDoc(ref, {
+      ownerId: uid,
+      tradeId,
+      imageData: imageData.trim(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteTradeImage(
+  uid: string,
+  tradeId: string,
+): Promise<void> {
+  const path = `users/${uid}/tradeImages/${tradeId}`;
+  const ref = doc(db, 'users', uid, 'tradeImages', tradeId);
+  try {
+    await deleteDoc(ref);
+  } catch {
+    // ignore missing doc
   }
 }
 

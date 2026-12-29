@@ -887,7 +887,9 @@ export function AdminTab({ currentAdminUid, onLock, onChangePassword }: AdminTab
                             </span>
                           </td>
                           <td className="py-3 px-3 text-right font-mono tabular-nums text-neutral-700 dark:text-neutral-300 whitespace-nowrap">
-                            {formatMoney(row.startingBalance, row.currency)}
+                            {row.startingBalance > 0
+                              ? formatMoney(row.startingBalance, row.currency)
+                              : 'Belum diisi'}
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <span

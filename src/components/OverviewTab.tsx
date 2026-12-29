@@ -319,7 +319,11 @@ export function OverviewTab({
                 Kurva Pertumbuhan Ekuitas
               </h2>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                {account.name} · Modal awal {formatMoney(account.startingBalance, currency, rate)} · {stats.openTrades} open
+                {account.name} · Modal awal{' '}
+                {account.startingBalance > 0
+                  ? formatMoney(account.startingBalance, currency, rate)
+                  : 'Belum diisi'}{' '}
+                · {stats.openTrades} open
               </p>
             </div>
             <p className="font-mono text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">

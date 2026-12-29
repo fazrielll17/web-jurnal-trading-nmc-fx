@@ -1,5 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Download, FileSpreadsheet, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  Download,
+  FileSpreadsheet,
+  Image as ImageIcon,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import {
   DisplayCurrency,
   TradeDirection,
@@ -7,6 +15,7 @@ import {
   TradeOutcome,
   TradingAccount,
 } from '../types/trading';
+import { getTradeImage } from '../services/firestoreService';
 import {
   calculateDashboardStats,
   exportTradesToCSV,
@@ -16,6 +25,7 @@ import {
   formatSignedPips,
 } from '../utils/calculations';
 import { exportTradesToExcel } from '../utils/excelExport';
+import { ImagePreviewModal } from './ImagePreviewModal';
 
 interface JournalTabProps {
   trades: TradeEntry[];
@@ -24,6 +34,7 @@ interface JournalTabProps {
   currency: DisplayCurrency;
   accountName: string;
   usdToIdrRate: number;
+  ownerUid: string;
   onAddTrade: () => void;
   onEditTrade: (trade: TradeEntry) => void;
   onDeleteTrade: (tradeId: string) => Promise<void>;
@@ -36,6 +47,7 @@ export function JournalTab({
   currency,
   accountName,
   usdToIdrRate,
+  ownerUid,
   onAddTrade,
   onEditTrade,
   onDeleteTrade,
@@ -47,6 +59,23 @@ export function JournalTab({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [previewTrade, setPreviewTrade] = useState<TradeEntry | null>(null);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  const handleOpenImage = async (trade: TradeEntry) => {
+    setPreviewTrade(trade);
+    setPreviewImage(null);
+    setPreviewLoading(true);
+    try {
+      const data = await getTradeImage(ownerUid, trade.id);
+      setPreviewImage(data);
+    } catch {
+      setPreviewImage(null);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
 
   const uniquePairs = useMemo(
     () => Array.from(new Set(trades.map((t) => t.pair))).sort(),
@@ -380,6 +409,17 @@ export function JournalTab({
                         </div>
                       ) : (
                         <div className="inline-flex items-center gap-1">
+                          {t.hasImage && (
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenImage(t)}
+                              aria-label={`Lihat foto analisa ${t.pair}`}
+                              title="Lihat foto analisa chart"
+                              className="flex h-7 w-7 items-center justify-center rounded-md text-orange-500 hover:bg-orange-500/15 transition-colors"
+                            >
+                              <ImageIcon className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => onEditTrade(t)}
@@ -406,6 +446,31 @@ export function JournalTab({
           </div>
         )}
       </div>
+
+      <ImagePreviewModal
+        open={Boolean(previewTrade)}
+        onClose={() => {
+          setPreviewTrade(null);
+          setPreviewImage(null);
+        }}
+        title={
+          previewTrade
+            ? `Foto Analisa — ${previewTrade.pair} ${previewTrade.direction}`
+            : 'Foto Analisa'
+        }
+        subtitle={
+          previewTrade
+            ? `${previewTrade.tradeDate} · ${previewTrade.strategy} · ${previewTrade.outcome}${
+                previewTrade.outcome === 'OPEN'
+                  ? ''
+                  : ` · ${formatMoney(previewTrade.netPnl, currency, usdToIdrRate, true)}`
+              }`
+            : undefined
+        }
+        notes={previewTrade?.notes}
+        imageData={previewImage}
+        loading={previewLoading}
+      />
     </div>
   );
 }

@@ -28,8 +28,8 @@ export function AccountModal({
   const [accountNumber, setAccountNumber] = useState('');
   const [broker, setBroker] = useState('');
   const [currency, setCurrency] = useState<AccountCurrency>('USD');
-  const [startingBalance, setStartingBalance] = useState('1000');
-  const [monthlyTarget, setMonthlyTarget] = useState('150');
+  const [startingBalance, setStartingBalance] = useState('');
+  const [monthlyTarget, setMonthlyTarget] = useState('');
   const [maxDailyLossPct, setMaxDailyLossPct] = useState('3');
   const [tradingStyle, setTradingStyle] = useState<TradingStyle>('Scalping');
   const [notes, setNotes] = useState('');
@@ -44,8 +44,12 @@ export function AccountModal({
       setAccountNumber(editingAccount.accountNumber || '');
       setBroker(editingAccount.broker || '');
       setCurrency(editingAccount.currency);
-      setStartingBalance(String(editingAccount.startingBalance));
-      setMonthlyTarget(String(editingAccount.monthlyTarget));
+      setStartingBalance(
+        editingAccount.startingBalance > 0 ? String(editingAccount.startingBalance) : '',
+      );
+      setMonthlyTarget(
+        editingAccount.monthlyTarget > 0 ? String(editingAccount.monthlyTarget) : '',
+      );
       setMaxDailyLossPct(String(editingAccount.maxDailyLossPct));
       setTradingStyle(editingAccount.tradingStyle);
       setNotes(editingAccount.notes || '');
@@ -54,8 +58,8 @@ export function AccountModal({
       setAccountNumber('');
       setBroker('');
       setCurrency('USD');
-      setStartingBalance('1000');
-      setMonthlyTarget('150');
+      setStartingBalance('');
+      setMonthlyTarget('');
       setMaxDailyLossPct('3');
       setTradingStyle('Scalping');
       setNotes('');
@@ -66,13 +70,6 @@ export function AccountModal({
 
   const handleSelectCurrency = (next: AccountCurrency) => {
     setCurrency(next);
-    if (!editingAccount) {
-      const meta = ACCOUNT_CURRENCIES.find((c) => c.code === next);
-      if (meta) {
-        setStartingBalance(String(meta.exampleBalance));
-        setMonthlyTarget(String(Math.round(meta.exampleBalance * 0.15)));
-      }
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -101,9 +98,10 @@ export function AccountModal({
       return;
     }
 
-    const bal = parseFloat(startingBalance);
-    if (!Number.isFinite(bal) || bal < 1) {
-      setFormError('Modal awal minimal 1.');
+    const rawBal = startingBalance.trim();
+    const bal = rawBal === '' ? 0 : parseFloat(rawBal);
+    if (!Number.isFinite(bal) || bal < 0) {
+      setFormError('Modal awal tidak boleh bernilai negatif.');
       return;
     }
 
@@ -321,15 +319,15 @@ export function AccountModal({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-400 mb-1.5">
-                Modal Awal ({currency}) *
+                Modal Awal ({currency})
               </label>
               <input
                 type="number"
-                min="1"
+                min="0"
                 step="any"
-                required
                 value={startingBalance}
                 onChange={(e) => setStartingBalance(e.target.value)}
+                placeholder="Isi modal awal Anda"
                 className="h-10 w-full rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#090909] px-3 font-mono text-sm tabular-nums text-neutral-900 dark:text-neutral-100 focus:border-orange-500 focus:outline-none"
               />
             </div>
@@ -344,6 +342,7 @@ export function AccountModal({
                 step="any"
                 value={monthlyTarget}
                 onChange={(e) => setMonthlyTarget(e.target.value)}
+                placeholder="Opsional"
                 className="h-10 w-full rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-[#090909] px-3 font-mono text-sm tabular-nums text-neutral-900 dark:text-neutral-100 focus:border-orange-500 focus:outline-none"
               />
             </div>

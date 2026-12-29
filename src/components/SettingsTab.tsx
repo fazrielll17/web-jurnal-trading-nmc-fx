@@ -237,7 +237,9 @@ export function SettingsTab({
                   <div>
                     <p className="text-neutral-500 dark:text-neutral-400">Modal Awal</p>
                     <p className="font-mono font-semibold tabular-nums text-neutral-900 dark:text-white">
-                      {formatMoney(acc.startingBalance, acc.currency)}
+                      {acc.startingBalance > 0
+                        ? formatMoney(acc.startingBalance, acc.currency)
+                        : 'Belum diisi'}
                     </p>
                   </div>
                   <div className="text-right">

@@ -23,7 +23,7 @@ export function CalculatorTab({
   usdToIdrRate,
 }: CalculatorTabProps) {
   // Lot Size Calculator State
-  const [balance, setBalance] = useState(String(defaultBalance || 1000));
+  const [balance, setBalance] = useState(defaultBalance > 0 ? String(defaultBalance) : '');
   const [riskPct, setRiskPct] = useState('1.0');
   const [slPips, setSlPips] = useState('25');
   const [pair, setPair] = useState('XAUUSD');

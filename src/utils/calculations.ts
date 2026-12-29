@@ -158,7 +158,7 @@ export function calculateDashboardStats(
   trades: TradeEntry[],
   startingBalance: number,
 ): DashboardStats {
-  const safeStart = Math.max(1, startingBalance || 1000);
+  const safeStart = Math.max(0, Number(startingBalance) || 0);
   const closed = trades.filter((t) => t.outcome !== 'OPEN');
   const open = trades.filter((t) => t.outcome === 'OPEN');
 
@@ -182,7 +182,7 @@ export function calculateDashboardStats(
     2,
   );
   const netPnl = round(closed.reduce((acc, t) => acc + t.netPnl, 0), 2);
-  const returnPct = round((netPnl / safeStart) * 100, 2);
+  const returnPct = safeStart > 0 ? round((netPnl / safeStart) * 100, 2) : 0;
 
   const profitFactor =
     grossLoss > 0 ? round(grossProfit / grossLoss, 2) : grossProfit > 0 ? 99.9 : 0;
@@ -310,7 +310,7 @@ export function buildEquityCurve(
   trades: TradeEntry[],
   startingBalance: number,
 ): EquityPoint[] {
-  const safeStart = Math.max(1, startingBalance || 1000);
+  const safeStart = Math.max(0, Number(startingBalance) || 0);
   const closed = [...trades]
     .filter((t) => t.outcome !== 'OPEN')
     .sort((a, b) => {

@@ -179,6 +179,7 @@ export interface TradeEntry {
   emotion: TradingEmotion;
   tradeDate: string; // YYYY-MM-DD
   notes: string;
+  hasImage?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -201,6 +202,7 @@ export interface TradeFormInput {
   emotion: TradingEmotion;
   tradeDate: string;
   notes: string;
+  hasImage?: boolean;
 }
 
 export interface ComputedTradeMetrics {

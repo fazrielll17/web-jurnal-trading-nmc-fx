@@ -39,9 +39,11 @@ import {
   createTrade,
   createTradingAccount,
   deleteTrade,
+  deleteTradeImage,
   deleteTradingAccount,
   ensureDefaultAccount,
   ensureUserProfile,
+  saveTradeImage,
   seedSampleTrades,
   submitMemberVerification,
   updateTrade,
@@ -77,7 +79,7 @@ import { CalculatorTab } from './components/CalculatorTab';
 import { SettingsTab } from './components/SettingsTab';
 import { AdminLockGate } from './components/AdminLockGate';
 import { PendingApprovalScreen } from './components/PendingApprovalScreen';
-import { TradeModal } from './components/TradeModal';
+import { TradeImageAction, TradeModal } from './components/TradeModal';
 import { AccountModal } from './components/AccountModal';
 
 const NAV_ITEMS: { id: ActiveTab; label: string; icon: typeof LayoutDashboard }[] = [
@@ -333,8 +335,8 @@ function AppContent() {
       name: 'Akun Utama',
       broker: '',
       currency: profile?.displayCurrency || 'USD',
-      startingBalance: profile?.startingBalance ?? 1000,
-      monthlyTarget: profile?.monthlyTarget ?? 150,
+      startingBalance: profile?.startingBalance ?? 0,
+      monthlyTarget: profile?.monthlyTarget ?? 0,
       maxDailyLossPct: profile?.maxDailyLossPct ?? 3,
       tradingStyle: profile?.tradingStyle || 'Intraday',
       notes: '',
@@ -469,13 +471,24 @@ function AppContent() {
   const handleSaveTrade = async (
     data: TradeFormInput,
     accountCurrency: AccountCurrency,
+    imageAction: TradeImageAction,
   ) => {
     if (!uid || !profile) return;
     if (editingTrade) {
       await updateTrade(uid, editingTrade.id, data, accountCurrency, profile.usdToIdrRate);
+      if (imageAction.changed) {
+        if (imageAction.imageData) {
+          await saveTradeImage(uid, editingTrade.id, imageAction.imageData);
+        } else {
+          await deleteTradeImage(uid, editingTrade.id);
+        }
+      }
       showToast('Catatan trade berhasil diperbarui.');
     } else {
-      await createTrade(uid, data, accountCurrency, profile.usdToIdrRate);
+      const tradeId = await createTrade(uid, data, accountCurrency, profile.usdToIdrRate);
+      if (imageAction.imageData) {
+        await saveTradeImage(uid, tradeId, imageAction.imageData);
+      }
       showToast('Trade baru berhasil ditambahkan ke jurnal.');
     }
   };
@@ -841,6 +854,7 @@ function AppContent() {
               currency={activeAccount.currency}
               accountName={activeAccount.name}
               usdToIdrRate={profile.usdToIdrRate}
+              ownerUid={user.uid}
               onAddTrade={handleOpenAddModal}
               onEditTrade={handleOpenEditModal}
               onDeleteTrade={handleDeleteTrade}
@@ -908,6 +922,7 @@ function AppContent() {
         accounts={accounts.length > 0 ? accounts : [activeAccount]}
         activeAccountId={activeAccount.id}
         usdToIdrRate={profile.usdToIdrRate}
+        ownerUid={user.uid}
       />
 
       {/* Add / Edit Trading Account Modal */}

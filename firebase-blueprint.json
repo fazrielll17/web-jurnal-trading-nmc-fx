@@ -315,6 +315,10 @@
           "description": "Catatan evaluasi dan pelajaran dari trade.",
           "maxLength": 1000
         },
+        "hasImage": {
+          "type": "boolean",
+          "description": "Penanda apakah transaksi memiliki foto analisa chart tersimpan di subkoleksi tradeImages."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -405,6 +409,39 @@
         }
       },
       "required": ["uid", "saltHex", "hashHex", "iterations", "updatedAt"]
+    },
+    "TradeImage": {
+      "title": "TradeImage",
+      "description": "Foto screenshot analisa chart milik member (terkompresi, dimuat on-demand agar daftar transaksi tetap ringan).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID pemilik foto yang cocok dengan parent userId.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tradeId": {
+          "type": "string",
+          "description": "ID transaksi jurnal terkait.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "imageData": {
+          "type": "string",
+          "description": "Data URI gambar WebP/JPEG/PNG terkompresi atau URL https gambar analisa.",
+          "minLength": 10,
+          "maxLength": 360000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat foto analisa terakhir diperbarui."
+        }
+      },
+      "required": ["ownerId", "tradeId", "imageData", "updatedAt"]
     }
   },
   "firestore": {
@@ -419,6 +456,10 @@
     "/users/{userId}/trades/{tradeId}": {
       "schema": { "$ref": "#/entities/TradeEntry" },
       "description": "Daftar entri jurnal trading privat milik masing-masing member NMC FX."
+    },
+    "/users/{userId}/tradeImages/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradeImage" },
+      "description": "Foto screenshot analisa chart terkompresi per transaksi milik member."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRole" },
